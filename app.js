@@ -2,20 +2,70 @@
 const menuToggle = document.querySelector(".menu-toggle"); // Finds the mobile navigation button.
 const siteHeader = document.querySelector(".myhome"); // Finds the header that owns the open-menu state.
 const navigationLinks = document.querySelectorAll(".nav-links a"); // Collects links that navigate to page sections.
+const anchorLinks = document.querySelectorAll('a[href^="#"]'); // Collects every same-page link, including cards and footer links.
 const sections = document.querySelectorAll("body > section[id]"); // Collects each primary section for active-link updates.
-const languageSelector = document.querySelector(".gtranslate_wrapper select.gt_selector"); // Finds the dropdown created by GTranslate.
+const languageWrapper = document.querySelector(".gtranslate_wrapper"); // Finds the container where GTranslate inserts its selector.
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches; // Checks whether the visitor prefers less motion.
+let scrollFrame = 0; // Stores the active frame so a new navigation or user input can stop the current scroll.
 
-if (languageSelector instanceof HTMLSelectElement) languageSelector.setAttribute("aria-label", "Website language"); // Names the generated language selector for assistive technology.
-
-if (languageSelector instanceof HTMLSelectElement) { // Syncs the document language with GTranslate's current selection.
-    const savedLanguage = languageSelector.value.split("|")[1]; // Reads the target language selected by the widget.
-    if (savedLanguage) document.documentElement.lang = savedLanguage; // Updates the document language when a saved translation is restored.
+function configureLanguageSelector() { // Adds accessibility and language synchronization once GTranslate creates its dropdown.
+    if (!(languageWrapper instanceof HTMLElement)) return false; // Stops when the widget container is missing.
+    const languageSelector = languageWrapper.querySelector("select.gt_selector"); // Finds the third-party selector inside its own container.
+    if (!(languageSelector instanceof HTMLSelectElement)) return false; // Waits until GTranslate has actually inserted its dropdown.
+    languageSelector.setAttribute("aria-label", "Website language"); // Names the generated selector for assistive technology.
+    const savedLanguage = languageSelector.value.split("|")[1]; // Reads the target language restored by GTranslate.
+    if (savedLanguage) document.documentElement.lang = savedLanguage; // Synchronizes the document language on page load.
     languageSelector.addEventListener("change", () => { // Updates the document language whenever a visitor chooses a translation.
-        const selectedLanguage = languageSelector.value.split("|")[1]; // Extracts the selected target language from the widget option.
+        const selectedLanguage = languageSelector.value.split("|")[1]; // Extracts the chosen target language from the widget option.
         if (selectedLanguage) document.documentElement.lang = selectedLanguage; // Keeps screen readers and browser language tools in sync.
     }); // Finishes language change synchronization.
-} // Finishes GTranslate language synchronization.
+    return true; // Tells the observer that setup completed successfully.
+} // Finishes GTranslate selector configuration.
+
+if (!configureLanguageSelector() && languageWrapper instanceof HTMLElement) { // Watches for the dropdown if the remote widget loads after this script.
+    const languageObserver = new MutationObserver(() => { // Responds when GTranslate inserts its selector into the page.
+        if (configureLanguageSelector()) languageObserver.disconnect(); // Stops observing after accessible language setup completes.
+    }); // Finishes the widget insertion observer callback.
+    languageObserver.observe(languageWrapper, { childList: true, subtree: true }); // Watches only the small widget container for inserted elements.
+} // Finishes optional delayed widget setup.
+
+function stopSectionScroll() { // Stops an in-progress scripted scroll when the visitor takes control.
+    if (scrollFrame) window.cancelAnimationFrame(scrollFrame); // Cancels the queued animation frame, if there is one.
+    scrollFrame = 0; // Resets the frame marker after cancellation.
+} // Finishes scroll cancellation.
+
+function scrollToSection(target) { // Scrolls to a section quickly while keeping it below the fixed header.
+    stopSectionScroll(); // Prevents overlapping animations when another section is selected.
+    const headerOffset = siteHeader instanceof HTMLElement ? siteHeader.offsetHeight + 12 : 12; // Leaves clearance for the fixed navigation.
+    const startPosition = window.scrollY; // Records the current vertical position.
+    const targetPosition = Math.max(0, target.getBoundingClientRect().top + startPosition - headerOffset); // Calculates the section's visible destination.
+    if (reducedMotion) { window.scrollTo(0, targetPosition); return; } // Jumps directly when the visitor requests reduced motion.
+    const duration = 320; // Keeps section navigation smooth but much faster than the browser's long-distance default.
+    const startTime = performance.now(); // Captures the start time for consistent animation progress.
+    const animateScroll = (currentTime) => { // Updates the scroll position on each animation frame.
+        const progress = Math.min((currentTime - startTime) / duration, 1); // Calculates progress and caps it at completion.
+        const easedProgress = 1 - Math.pow(1 - progress, 3); // Eases smoothly into the destination.
+        window.scrollTo(0, startPosition + (targetPosition - startPosition) * easedProgress); // Moves the viewport toward the section.
+        if (progress < 1) scrollFrame = window.requestAnimationFrame(animateScroll); // Continues until the section is reached.
+        else scrollFrame = 0; // Clears the active frame marker when the animation finishes.
+    }; // Finishes one scroll animation frame.
+    scrollFrame = window.requestAnimationFrame(animateScroll); // Starts the quick section scroll.
+} // Finishes section scrolling.
+
+anchorLinks.forEach((link) => { // Gives all same-page links the same quick navigation behavior.
+    link.addEventListener("click", (event) => { // Intercepts only ordinary in-page link activation.
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; // Preserves modified clicks and existing handlers.
+        const target = document.getElementById(link.hash.slice(1)); // Finds the section or element named by the link fragment.
+        if (!(target instanceof HTMLElement)) return; // Leaves external or missing destinations to the browser.
+        event.preventDefault(); // Prevents the browser's slower native smooth-scroll animation.
+        window.history.pushState(null, "", link.hash); // Keeps the selected section reflected in the address bar.
+        scrollToSection(target); // Uses the short controlled scroll for this destination.
+    }); // Finishes same-page link handling.
+}); // Finishes quick navigation setup.
+
+window.addEventListener("wheel", stopSectionScroll, { passive: true }); // Lets wheel scrolling immediately take control from the animation.
+window.addEventListener("touchstart", stopSectionScroll, { passive: true }); // Lets touch scrolling immediately take control from the animation.
+window.addEventListener("keydown", stopSectionScroll); // Lets keyboard navigation immediately stop the animation.
 
 function closeMobileMenu(returnFocus) { // Closes the mobile menu and optionally restores keyboard focus.
     if (!(menuToggle instanceof HTMLButtonElement) || !(siteHeader instanceof HTMLElement)) return; // Avoids operating on missing or unexpected elements.

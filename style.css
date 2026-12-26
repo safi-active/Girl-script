@@ -11,7 +11,7 @@
 }
 
 html {
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
     scroll-padding-top: calc(var(--header-height) + 12px);
 }
 
